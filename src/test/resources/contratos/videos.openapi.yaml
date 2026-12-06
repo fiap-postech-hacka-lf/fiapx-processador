@@ -43,8 +43,8 @@ servers:
         description: Id do HTTP API, criado pelo Terraform do fiapx-infra (F3)
       regiao:
         default: us-east-1
-  - url: http://localhost:8080
-    description: docker-compose local (a porta final é definida na F2)
+  - url: http://localhost:8081
+    description: Serviço Vídeos no ambiente local (perfil local)
 security:
   - bearerAuth: []
 tags:
