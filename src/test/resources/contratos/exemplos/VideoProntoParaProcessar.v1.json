@@ -1,0 +1,19 @@
+{
+  "messageId": "10000000-0000-4000-8000-000000000001",
+  "type": "VideoProntoParaProcessar",
+  "version": 1,
+  "correlationId": "5d9e3b1a-2c4f-4e6a-8b7c-9d0e1f2a3b4c",
+  "occurredAt": "2026-12-05T12:00:40.120Z",
+  "producer": "fiapx-videos",
+  "videoId": "3f1c9a2e-8b7d-4c6e-9f10-2a3b4c5d6e7f",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "payload": {
+    "videoId": "3f1c9a2e-8b7d-4c6e-9f10-2a3b4c5d6e7f",
+    "usuarioId": "a4c8e4d8-1071-4f2a-9b1c-2d3e4f5a6b7c",
+    "tentativa": 1,
+    "chaveVideo": "videos/a4c8e4d8-1071-4f2a-9b1c-2d3e4f5a6b7c/3f1c9a2e-8b7d-4c6e-9f10-2a3b4c5d6e7f/original.mp4",
+    "formato": "mp4",
+    "tamanhoBytes": 125829120,
+    "fps": 1
+  }
+}

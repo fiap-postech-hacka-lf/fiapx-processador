@@ -1,0 +1,1014 @@
+openapi: 3.1.0
+info:
+  title: FIAP X - Vídeos
+  version: 0.1.0
+  summary: API do serviço Vídeos (fiapx-videos).
+  description: |
+    Contrato **preliminar** (F1, T1.10) da API do serviço Vídeos. Ele vira o contrato do springdoc na F4
+    e é a base dos mocks do frontend (MSW, T7.08) e da coleção do Postman (T10.04).
+
+    **Regras gerais**
+    - Toda rota exige o **access token** do Cognito (`Authorization: Bearer <jwt>`). O API Gateway valida o token
+      na borda (JWT authorizer), e o serviço valida de novo (Spring Security Resource Server). O `usuarioId` é o
+      claim `sub`; o serviço não recebe nem guarda o e-mail do usuário (QD-03).
+    - Um vídeo de outro usuário **não existe** para quem pergunta: a resposta é sempre 404, antes de qualquer outra
+      guarda (RF04, CA04.2).
+    - Erros no formato `application/problem+json` (RFC 9457, `ProblemDetail` do Spring 6), com o campo `codigo`
+      estável. O frontend traduz o `codigo`; o `detail` é só para quem depura. Isso substitui o `ErrorResponse`
+      da Fase 4 (ADR-H-09).
+    - O 401 sem token e o 429 do throttling (RP10) são respondidos pelo **API Gateway**, com o corpo do próprio
+      Gateway (`{"message": ...}`), e não chegam ao serviço.
+    - Campos opcionais ausentes são **omitidos** da resposta (não vêm como `null`).
+    - Datas em UTC, ISO 8601.
+    - `X-Correlation-Id`: opcional na requisição; o serviço gera um quando não vem e o devolve na resposta. É o
+      `correlationId` das mensagens publicadas por causa da requisição (`eventos.md`).
+
+    **Códigos de erro da API** (`codigo` do `ProblemDetail`): `REQUISICAO_INVALIDA`, `NAO_AUTENTICADO`,
+    `FORMATO_NAO_SUPORTADO`, `TAMANHO_EXCEDIDO`, `LIMITE_EM_ANDAMENTO`, `VIDEO_NAO_ENCONTRADO`, `ESTADO_INVALIDO`,
+    `REPROCESSAMENTO_NAO_PERMITIDO`, `ARQUIVO_EXPIRADO`, `ARQUIVO_NAO_RECEBIDO` (só no plano B) e
+    `ERRO_INESPERADO`. Os códigos de **falha do processamento** (`codigoErro` do vídeo) são outra lista,
+    definida na máquina de estados (`estados-do-video.md`, seção 5.1).
+
+    **Rastreabilidade:** cada operação aponta para o requisito que atende em `x-requisito`
+    (`docs/discovery/requisitos.md`).
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: https://{apiId}.execute-api.{regiao}.amazonaws.com
+    description: API Gateway HTTP API (mesma origem do frontend)
+    variables:
+      apiId:
+        default: abc123defg
+        description: Id do HTTP API, criado pelo Terraform do fiapx-infra (F3)
+      regiao:
+        default: us-east-1
+  - url: http://localhost:8080
+    description: docker-compose local (a porta final é definida na F2)
+security:
+  - bearerAuth: []
+tags:
+  - name: Videos
+    description: Ciclo de vida do vídeo do usuário logado (pedido de upload, consulta, download e reprocessamento)
+paths:
+  /api/videos:
+    post:
+      tags: [Videos]
+      operationId: solicitarUpload
+      summary: Solicitar upload de um vídeo
+      description: |
+        Cria o vídeo em `AGUARDANDO_UPLOAD` (tentativa 1) e devolve as instruções para o navegador enviar o
+        arquivo original **direto ao S3**. O arquivo não passa pela API (ADR-H-03).
+
+        **Validações, nesta ordem:**
+        1. Corpo válido (`REQUISICAO_INVALIDA`).
+        2. Extensão do `nomeArquivo` entre mp4, mov, avi, mkv e webm (RP02); senão 400 `FORMATO_NAO_SUPORTADO`.
+           O `contentType` informado não decide nada: o navegador não o preenche para todos os formatos.
+        3. `tamanhoBytes` ≤ 500 MB (RP01); senão 413 `TAMANHO_EXCEDIDO`.
+        4. Menos de 10 vídeos em andamento (RP09); senão 409 `LIMITE_EM_ANDAMENTO`.
+
+        **Instruções de upload (`upload`):** o contrato aceita os dois modos do S3, e a PoC T3.09 escolhe um (QD-05).
+        - `PUT`: o navegador faz `PUT url` com o arquivo no corpo e **exatamente** os `cabecalhos` devolvidos.
+          O tamanho e o `Content-Type` entram na assinatura, então um arquivo de outro tamanho é recusado pelo S3
+          (CA02.7).
+        - `POST`: o navegador faz `POST url` com um `multipart/form-data` que contém todos os `campos`, na ordem,
+          e o arquivo por último, no campo `file`. A política assinada limita o tamanho (`content-length-range`).
+
+        A URL vale no máximo 15 min (RP11). O vídeo passa para `NA_FILA` quando o S3 avisa a chegada do arquivo
+        (`ObjectCreated`, QD-04); o frontend não precisa chamar mais nada.
+      x-requisito: [RF02, RP01, RP02, RP09, RP11]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SolicitacaoUpload'
+            examples:
+              mp4:
+                summary: Vídeo de 120 MB
+                value:
+                  nomeArquivo: aula.mp4
+                  tamanhoBytes: 125829120
+                  contentType: video/mp4
+      responses:
+        '201':
+          description: Vídeo criado em `AGUARDANDO_UPLOAD`; o navegador deve enviar o arquivo original agora
+          headers:
+            Location:
+              description: URL do detalhe do vídeo criado
+              schema:
+                type: string
+              example: /api/videos/3f1c9a2e-8b7d-4c6e-9f10-2a3b4c5d6e7f
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadEmitido'
+              examples:
+                put:
+                  summary: URL pré-assinada PUT
+                  value:
+                    videoId: 3f1c9a2e-8b7d-4c6e-9f10-2a3b4c5d6e7f
+                    status: AGUARDANDO_UPLOAD
+                    upload:
+                      metodo: PUT
+                      url: https://fiapx-videos-123456789012.s3.us-east-1.amazonaws.com/videos/a4c8e4d8-1071-4f2a-9b1c-2d3e4f5a6b7c/3f1c9a2e-8b7d-4c6e-9f10-2a3b4c5d6e7f/original.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=ASIAEXEMPLO%2F20261205%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261205T120000Z&X-Amz-Expires=900&X-Amz-SignedHeaders=content-length%3Bcontent-type%3Bhost&X-Amz-Security-Token=EXEMPLO&X-Amz-Signature=0f1e2d3c
+                      cabecalhos:
+                        Content-Type: video/mp4
+                      expiraEm: '2026-12-05T12:15:00Z'
+                post:
+                  summary: Formulário POST pré-assinado
+                  value:
+                    videoId: 3f1c9a2e-8b7d-4c6e-9f10-2a3b4c5d6e7f
+                    status: AGUARDANDO_UPLOAD
+                    upload:
+                      metodo: POST
+                      url: https://fiapx-videos-123456789012.s3.us-east-1.amazonaws.com/
+                      campos:
+                        key: videos/a4c8e4d8-1071-4f2a-9b1c-2d3e4f5a6b7c/3f1c9a2e-8b7d-4c6e-9f10-2a3b4c5d6e7f/original.mp4
+                        Content-Type: video/mp4
+                        x-amz-algorithm: AWS4-HMAC-SHA256
+                        x-amz-credential: ASIAEXEMPLO/20261205/us-east-1/s3/aws4_request
+                        x-amz-date: 20261205T120000Z
+                        x-amz-security-token: EXEMPLO
+                        policy: eyJleHBpcmF0aW9uIjoiMjAyNi0xMi0wNVQxMjoxNTowMFoifQ==
+                        x-amz-signature: 0f1e2d3c
+                      expiraEm: '2026-12-05T12:15:00Z'
+        '400':
+          description: Corpo inválido (`REQUISICAO_INVALIDA`) ou extensão fora da lista (`FORMATO_NAO_SUPORTADO`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+              examples:
+                formato:
+                  summary: Extensão não aceita (CA02.4)
+                  value:
+                    type: about:blank
+                    title: Formato não suportado
+                    status: 400
+                    detail: 'Extensão wmv não aceita. Formatos aceitos: mp4, mov, avi, mkv, webm.'
+                    instance: /api/videos
+                    codigo: FORMATO_NAO_SUPORTADO
+                    correlationId: 5d9e3b1a-2c4f-4e6a-8b7c-9d0e1f2a3b4c
+                validacao:
+                  summary: Campo obrigatório ausente
+                  value:
+                    type: about:blank
+                    title: Requisição inválida
+                    status: 400
+                    detail: Um ou mais campos são inválidos.
+                    instance: /api/videos
+                    codigo: REQUISICAO_INVALIDA
+                    correlationId: 5d9e3b1a-2c4f-4e6a-8b7c-9d0e1f2a3b4c
+                    campos:
+                      - campo: tamanhoBytes
+                        mensagem: deve ser maior que 0
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '409':
+          description: O usuário já tem 10 vídeos em andamento (RP09, CA02.6)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+              examples:
+                limite:
+                  value:
+                    type: about:blank
+                    title: Limite de vídeos em andamento
+                    status: 409
+                    detail: Você já tem 10 vídeos em andamento. Aguarde um deles terminar.
+                    instance: /api/videos
+                    codigo: LIMITE_EM_ANDAMENTO
+                    correlationId: 5d9e3b1a-2c4f-4e6a-8b7c-9d0e1f2a3b4c
+        '413':
+          description: Tamanho declarado acima de 500 MB (RP01, CA02.5)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+              examples:
+                tamanho:
+                  value:
+                    type: about:blank
+                    title: Arquivo muito grande
+                    status: 413
+                    detail: O tamanho máximo é 500 MB (524288000 bytes).
+                    instance: /api/videos
+                    codigo: TAMANHO_EXCEDIDO
+                    correlationId: 5d9e3b1a-2c4f-4e6a-8b7c-9d0e1f2a3b4c
+        '429':
+          $ref: '#/components/responses/MuitasRequisicoes'
+        '500':
+          $ref: '#/components/responses/ErroInesperado'
+    get:
+      tags: [Videos]
+      operationId: listarMeusVideos
+      summary: Listar meus vídeos
+      description: |
+        Read model "Meus vídeos": os vídeos do usuário do token (`sub`), do mais recente para o mais antigo
+        (`criadoEm` decrescente). O frontend consulta a cada 5 s enquanto houver vídeo em andamento.
+      x-requisito: [RF04]
+      parameters:
+        - name: pagina
+          in: query
+          description: Número da página, a partir de 0
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: tamanho
+          in: query
+          description: Itens por página
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Página de vídeos do usuário (vazia se ele não tiver nenhum)
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginaVideos'
+              examples:
+                tresVideos:
+                  summary: Um vídeo de cada situação comum
+                  value:
+                    itens:
+                      - id: 3f1c9a2e-8b7d-4c6e-9f10-2a3b4c5d6e7f
+                        nomeArquivo: aula.mp4
+                        tamanhoBytes: 125829120
+                        status: CONCLUIDO
+                        tentativa: 1
+                        criadoEm: '2026-12-05T12:00:00Z'
+                        atualizadoEm: '2026-12-05T12:03:10Z'
+                        qtdFrames: 300
+                        expiraEm: '2026-12-12T12:03:10Z'
+                      - id: c9e8d7f6-5a4b-4c3d-9e2f-1a0b9c8d7e6f
+                        nomeArquivo: demo.mkv
+                        tamanhoBytes: 52428800
+                        status: PROCESSANDO
+                        tentativa: 1
+                        criadoEm: '2026-12-05T11:58:00Z'
+                        atualizadoEm: '2026-12-05T12:01:30Z'
+                      - id: 7b2d4f6a-1c3e-4a5b-8d9f-0e1a2b3c4d5e
+                        nomeArquivo: palestra.mov
+                        tamanhoBytes: 209715200
+                        status: FALHOU
+                        codigoErro: VIDEO_INVALIDO
+                        tentativa: 1
+                        criadoEm: '2026-12-05T11:40:00Z'
+                        atualizadoEm: '2026-12-05T11:42:05Z'
+                    pagina: 0
+                    tamanho: 20
+                    total: 3
+                vazia:
+                  summary: Usuário sem vídeos
+                  value:
+                    itens: []
+                    pagina: 0
+                    tamanho: 20
+                    total: 0
+        '400':
+          $ref: '#/components/responses/RequisicaoInvalida'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '429':
+          $ref: '#/components/responses/MuitasRequisicoes'
+        '500':
+          $ref: '#/components/responses/ErroInesperado'
+  /api/videos/{id}:
+    get:
+      tags: [Videos]
+      operationId: detalharVideo
+      summary: Detalhe do vídeo
+      description: |
+        Read model "Detalhe do vídeo": os dados do vídeo, o código de erro (se houver) e o histórico de status,
+        do mais antigo para o mais recente (CA04.3). 404 se o vídeo não existe ou é de outro usuário.
+      x-requisito: [RF04]
+      parameters:
+        - $ref: '#/components/parameters/VideoId'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Vídeo do usuário, com o histórico
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoDetalhe'
+              examples:
+                falhou:
+                  summary: Vídeo em FALHOU (CA04.3)
+                  value:
+                    id: 7b2d4f6a-1c3e-4a5b-8d9f-0e1a2b3c4d5e
+                    nomeArquivo: palestra.mov
+                    formato: mov
+                    tamanhoBytes: 209715200
+                    status: FALHOU
+                    codigoErro: VIDEO_INVALIDO
+                    reprocessavel: true
+                    tentativa: 1
+                    criadoEm: '2026-12-05T11:40:00Z'
+                    atualizadoEm: '2026-12-05T11:42:05Z'
+                    historico:
+                      - para: AGUARDANDO_UPLOAD
+                        motivo: UploadSolicitado
+                        tentativa: 1
+                        ocorridoEm: '2026-12-05T11:40:00Z'
+                      - de: AGUARDANDO_UPLOAD
+                        para: NA_FILA
+                        motivo: UploadConcluido
+                        tentativa: 1
+                        ocorridoEm: '2026-12-05T11:41:20Z'
+                      - de: NA_FILA
+                        para: PROCESSANDO
+                        motivo: ProcessamentoIniciado
+                        tentativa: 1
+                        ocorridoEm: '2026-12-05T11:41:50Z'
+                      - de: PROCESSANDO
+                        para: FALHOU
+                        motivo: ProcessamentoFalhou
+                        codigoErro: VIDEO_INVALIDO
+                        tentativa: 1
+                        ocorridoEm: '2026-12-05T11:42:05Z'
+                concluido:
+                  summary: Vídeo em CONCLUIDO
+                  value:
+                    id: 3f1c9a2e-8b7d-4c6e-9f10-2a3b4c5d6e7f
+                    nomeArquivo: aula.mp4
+                    formato: mp4
+                    tamanhoBytes: 125829120
+                    status: CONCLUIDO
+                    reprocessavel: false
+                    tentativa: 1
+                    criadoEm: '2026-12-05T12:00:00Z'
+                    atualizadoEm: '2026-12-05T12:03:10Z'
+                    qtdFrames: 300
+                    duracaoSegundos: 299.8
+                    tamanhoZipBytes: 734003200
+                    concluidoEm: '2026-12-05T12:03:10Z'
+                    expiraEm: '2026-12-12T12:03:10Z'
+                    historico:
+                      - para: AGUARDANDO_UPLOAD
+                        motivo: UploadSolicitado
+                        tentativa: 1
+                        ocorridoEm: '2026-12-05T12:00:00Z'
+                      - de: AGUARDANDO_UPLOAD
+                        para: NA_FILA
+                        motivo: UploadConcluido
+                        tentativa: 1
+                        ocorridoEm: '2026-12-05T12:00:40Z'
+                      - de: NA_FILA
+                        para: PROCESSANDO
+                        motivo: ProcessamentoIniciado
+                        tentativa: 1
+                        ocorridoEm: '2026-12-05T12:00:45Z'
+                      - de: PROCESSANDO
+                        para: CONCLUIDO
+                        motivo: ProcessamentoConcluido
+                        tentativa: 1
+                        ocorridoEm: '2026-12-05T12:03:10Z'
+        '400':
+          $ref: '#/components/responses/RequisicaoInvalida'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '404':
+          $ref: '#/components/responses/VideoNaoEncontrado'
+        '429':
+          $ref: '#/components/responses/MuitasRequisicoes'
+        '500':
+          $ref: '#/components/responses/ErroInesperado'
+  /api/videos/{id}/download:
+    get:
+      tags: [Videos]
+      operationId: obterDownload
+      summary: URL de download do pacote de frames
+      description: |
+        Devolve uma URL pré-assinada **GET** do pacote de frames, válida por no máximo 15 min (RP11). A URL força o
+        download com o nome `<nome do arquivo sem extensão>-frames.zip` (`response-content-disposition`).
+        O navegador baixa direto do S3 (ADR-H-03).
+
+        - 409 `ESTADO_INVALIDO`: o vídeo não está `CONCLUIDO` (CA05.2).
+        - 410 `ARQUIVO_EXPIRADO`: passou do `expiraEm` (7 dias depois da conclusão, RP06). A decisão é pela data,
+          sem consultar o S3, e o status continua `CONCLUIDO` (CA05.3).
+      x-requisito: [RF05, RP06, RP11]
+      parameters:
+        - $ref: '#/components/parameters/VideoId'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: URL de download emitida
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Download'
+              examples:
+                url:
+                  value:
+                    url: https://fiapx-videos-123456789012.s3.us-east-1.amazonaws.com/zips/a4c8e4d8-1071-4f2a-9b1c-2d3e4f5a6b7c/3f1c9a2e-8b7d-4c6e-9f10-2a3b4c5d6e7f/frames.zip?response-content-disposition=attachment%3B%20filename%3D%22aula-frames.zip%22&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=ASIAEXEMPLO%2F20261205%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261205T121000Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Security-Token=EXEMPLO&X-Amz-Signature=9a8b7c6d
+                    expiraEm: '2026-12-05T12:25:00Z'
+        '400':
+          $ref: '#/components/responses/RequisicaoInvalida'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '404':
+          $ref: '#/components/responses/VideoNaoEncontrado'
+        '409':
+          description: O vídeo ainda não está `CONCLUIDO` (ou terminou em `FALHOU` ou `EXPIRADO`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+              examples:
+                processando:
+                  value:
+                    type: about:blank
+                    title: Estado inválido
+                    status: 409
+                    detail: O vídeo está em PROCESSANDO; o download só existe em CONCLUIDO.
+                    instance: /api/videos/c9e8d7f6-5a4b-4c3d-9e2f-1a0b9c8d7e6f/download
+                    codigo: ESTADO_INVALIDO
+                    correlationId: 5d9e3b1a-2c4f-4e6a-8b7c-9d0e1f2a3b4c
+        '410':
+          description: O pacote de frames passou da retenção de 7 dias
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+              examples:
+                expirado:
+                  value:
+                    type: about:blank
+                    title: Arquivo expirado
+                    status: 410
+                    detail: O pacote de frames ficou disponível até 2026-12-12T12:03:10Z.
+                    instance: /api/videos/3f1c9a2e-8b7d-4c6e-9f10-2a3b4c5d6e7f/download
+                    codigo: ARQUIVO_EXPIRADO
+                    correlationId: 5d9e3b1a-2c4f-4e6a-8b7c-9d0e1f2a3b4c
+        '429':
+          $ref: '#/components/responses/MuitasRequisicoes'
+        '500':
+          $ref: '#/components/responses/ErroInesperado'
+  /api/videos/{id}/reprocessar:
+    post:
+      tags: [Videos]
+      operationId: reprocessarVideo
+      summary: Reprocessar um vídeo que falhou
+      description: |
+        Cria uma nova tentativa (`tentativa` + 1) e devolve o vídeo para `NA_FILA` (transição T9 da máquina de
+        estados). Sem corpo. Guardas, nesta ordem:
+        1. O vídeo é do usuário (senão 404).
+        2. Está em `FALHOU` (senão 409 `ESTADO_INVALIDO`, CA07.2).
+        3. O código de erro permite: não é `FORMATO_NAO_SUPORTADO` nem `DURACAO_EXCEDIDA`
+           (senão 409 `REPROCESSAMENTO_NAO_PERMITIDO`, CA07.5) nem `ARQUIVO_EXPIRADO` (senão 410).
+        4. O arquivo original ainda vale por pelo menos 3 h (senão 410 `ARQUIVO_EXPIRADO`, CA07.3).
+        5. Menos de 10 vídeos em andamento (senão 409 `LIMITE_EM_ANDAMENTO`).
+
+        Dois pedidos simultâneos: o lock otimista deixa passar só um; o outro recebe 409 `ESTADO_INVALIDO`.
+      x-requisito: [RF07, RP07, RP09]
+      parameters:
+        - $ref: '#/components/parameters/VideoId'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '202':
+          description: Nova tentativa aceita; o vídeo está em `NA_FILA` (CA07.1)
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoResumo'
+              examples:
+                tentativa2:
+                  value:
+                    id: 7b2d4f6a-1c3e-4a5b-8d9f-0e1a2b3c4d5e
+                    nomeArquivo: palestra.mov
+                    tamanhoBytes: 209715200
+                    status: NA_FILA
+                    tentativa: 2
+                    criadoEm: '2026-12-05T11:40:00Z'
+                    atualizadoEm: '2026-12-05T12:10:00Z'
+        '400':
+          $ref: '#/components/responses/RequisicaoInvalida'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '404':
+          $ref: '#/components/responses/VideoNaoEncontrado'
+        '409':
+          description: Fora de `FALHOU`, código de erro que não permite reprocessar ou limite de vídeos em andamento
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+              examples:
+                estado:
+                  summary: Não está em FALHOU (CA07.2)
+                  value:
+                    type: about:blank
+                    title: Estado inválido
+                    status: 409
+                    detail: Só é possível reprocessar um vídeo em FALHOU; este está em CONCLUIDO.
+                    instance: /api/videos/3f1c9a2e-8b7d-4c6e-9f10-2a3b4c5d6e7f/reprocessar
+                    codigo: ESTADO_INVALIDO
+                    correlationId: 5d9e3b1a-2c4f-4e6a-8b7c-9d0e1f2a3b4c
+                regra:
+                  summary: Violação de regra (CA07.5)
+                  value:
+                    type: about:blank
+                    title: Reprocessamento não permitido
+                    status: 409
+                    detail: O vídeo tem mais de 5 minutos; reprocessar não muda o resultado.
+                    instance: /api/videos/7b2d4f6a-1c3e-4a5b-8d9f-0e1a2b3c4d5e/reprocessar
+                    codigo: REPROCESSAMENTO_NAO_PERMITIDO
+                    correlationId: 5d9e3b1a-2c4f-4e6a-8b7c-9d0e1f2a3b4c
+                limite:
+                  summary: Já há 10 vídeos em andamento
+                  value:
+                    type: about:blank
+                    title: Limite de vídeos em andamento
+                    status: 409
+                    detail: Você já tem 10 vídeos em andamento. Aguarde um deles terminar.
+                    instance: /api/videos/7b2d4f6a-1c3e-4a5b-8d9f-0e1a2b3c4d5e/reprocessar
+                    codigo: LIMITE_EM_ANDAMENTO
+                    correlationId: 5d9e3b1a-2c4f-4e6a-8b7c-9d0e1f2a3b4c
+        '410':
+          description: O arquivo original expirou ou expira em menos de 3 h (CA07.3)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+              examples:
+                original:
+                  value:
+                    type: about:blank
+                    title: Arquivo expirado
+                    status: 410
+                    detail: O arquivo original fica guardado até 2026-12-12T11:40:00Z; não há tempo para outra tentativa.
+                    instance: /api/videos/7b2d4f6a-1c3e-4a5b-8d9f-0e1a2b3c4d5e/reprocessar
+                    codigo: ARQUIVO_EXPIRADO
+                    correlationId: 5d9e3b1a-2c4f-4e6a-8b7c-9d0e1f2a3b4c
+        '429':
+          $ref: '#/components/responses/MuitasRequisicoes'
+        '500':
+          $ref: '#/components/responses/ErroInesperado'
+  /api/videos/{id}/upload-concluido:
+    post:
+      tags: [Videos]
+      operationId: confirmarUpload
+      summary: Confirmar o upload (plano B)
+      description: |
+        **Plano B da QD-04.** Só é implementado se a notificação `ObjectCreated` do S3 → SQS não funcionar no
+        Academy (PoC T3.09). Enquanto o caminho principal funcionar, a rota **não existe** no serviço nem no
+        API Gateway.
+
+        O frontend chama a rota depois que o S3 responde ao envio. O serviço confere o objeto com `HeadObject`
+        (a chave é montada pelo serviço, nunca recebida) e aplica a mesma transição T2 do `ObjectCreated`:
+        - `AGUARDANDO_UPLOAD` e objeto presente: `NA_FILA`, 202.
+        - `AGUARDANDO_UPLOAD` e objeto ausente: 409 `ARQUIVO_NAO_RECEBIDO`.
+        - Já em `NA_FILA`, `PROCESSANDO`, `CONCLUIDO` ou `FALHOU`: 202 sem efeito (idempotente).
+        - `EXPIRADO`: 409 `ESTADO_INVALIDO`.
+      x-plano-b: true
+      x-requisito: [RF02]
+      parameters:
+        - $ref: '#/components/parameters/VideoId'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '202':
+          description: Upload confirmado (ou já confirmado antes)
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoResumo'
+              examples:
+                naFila:
+                  value:
+                    id: 3f1c9a2e-8b7d-4c6e-9f10-2a3b4c5d6e7f
+                    nomeArquivo: aula.mp4
+                    tamanhoBytes: 125829120
+                    status: NA_FILA
+                    tentativa: 1
+                    criadoEm: '2026-12-05T12:00:00Z'
+                    atualizadoEm: '2026-12-05T12:00:40Z'
+        '400':
+          $ref: '#/components/responses/RequisicaoInvalida'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '404':
+          $ref: '#/components/responses/VideoNaoEncontrado'
+        '409':
+          description: O arquivo ainda não está no S3, ou o vídeo já expirou
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+              examples:
+                naoRecebido:
+                  value:
+                    type: about:blank
+                    title: Arquivo não recebido
+                    status: 409
+                    detail: O arquivo original ainda não chegou ao armazenamento.
+                    instance: /api/videos/3f1c9a2e-8b7d-4c6e-9f10-2a3b4c5d6e7f/upload-concluido
+                    codigo: ARQUIVO_NAO_RECEBIDO
+                    correlationId: 5d9e3b1a-2c4f-4e6a-8b7c-9d0e1f2a3b4c
+        '429':
+          $ref: '#/components/responses/MuitasRequisicoes'
+        '500':
+          $ref: '#/components/responses/ErroInesperado'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        **Access token** do user pool do Cognito. O API Gateway confere assinatura, `iss`, `exp` e `client_id`
+        (o access token não tem `aud`); o serviço repete a validação pelo JWKS. O `sub` é o `usuarioId`.
+  parameters:
+    VideoId:
+      name: id
+      in: path
+      required: true
+      description: Id do vídeo (UUID gerado pelo serviço)
+      schema:
+        type: string
+        format: uuid
+      example: 3f1c9a2e-8b7d-4c6e-9f10-2a3b4c5d6e7f
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Id de correlação da requisição. Gerado pelo serviço quando ausente.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 100
+      example: 5d9e3b1a-2c4f-4e6a-8b7c-9d0e1f2a3b4c
+  headers:
+    CorrelationId:
+      description: Id de correlação usado nos logs e nas mensagens geradas pela requisição
+      schema:
+        type: string
+      example: 5d9e3b1a-2c4f-4e6a-8b7c-9d0e1f2a3b4c
+  responses:
+    RequisicaoInvalida:
+      description: Parâmetro inválido (por exemplo, `id` que não é UUID ou `tamanho` acima de 100)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+          examples:
+            parametro:
+              value:
+                type: about:blank
+                title: Requisição inválida
+                status: 400
+                detail: Um ou mais parâmetros são inválidos.
+                instance: /api/videos
+                codigo: REQUISICAO_INVALIDA
+                correlationId: 5d9e3b1a-2c4f-4e6a-8b7c-9d0e1f2a3b4c
+                campos:
+                  - campo: tamanho
+                    mensagem: deve ser menor ou igual a 100
+    NaoAutenticado:
+      description: |
+        Token ausente, expirado ou de outro emissor. Normalmente respondido pelo **API Gateway**
+        (`application/json`), sem chamar o serviço (CA01.4). O `application/problem+json` só aparece quando o
+        serviço é chamado direto (ambiente local) ou recusa um token que passou pela borda.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MensagemGateway'
+          examples:
+            gateway:
+              value:
+                message: Unauthorized
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+          examples:
+            servico:
+              value:
+                type: about:blank
+                title: Não autenticado
+                status: 401
+                detail: Token ausente ou inválido.
+                instance: /api/videos
+                codigo: NAO_AUTENTICADO
+                correlationId: 5d9e3b1a-2c4f-4e6a-8b7c-9d0e1f2a3b4c
+    VideoNaoEncontrado:
+      description: O vídeo não existe ou é de outro usuário (a resposta é a mesma, CA04.2)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+          examples:
+            naoEncontrado:
+              value:
+                type: about:blank
+                title: Vídeo não encontrado
+                status: 404
+                detail: Vídeo não encontrado.
+                instance: /api/videos/7b2d4f6a-1c3e-4a5b-8d9f-0e1a2b3c4d5e
+                codigo: VIDEO_NAO_ENCONTRADO
+                correlationId: 5d9e3b1a-2c4f-4e6a-8b7c-9d0e1f2a3b4c
+    MuitasRequisicoes:
+      description: Throttling do API Gateway (RP10). Respondido pela borda, sem chamar o serviço
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MensagemGateway'
+          examples:
+            throttling:
+              value:
+                message: Too Many Requests
+    ErroInesperado:
+      description: Falha não tratada no serviço. O detalhe técnico fica só no log, com o `correlationId`
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+          examples:
+            inesperado:
+              value:
+                type: about:blank
+                title: Erro inesperado
+                status: 500
+                detail: Tente de novo em instantes.
+                instance: /api/videos
+                codigo: ERRO_INESPERADO
+                correlationId: 5d9e3b1a-2c4f-4e6a-8b7c-9d0e1f2a3b4c
+  schemas:
+    SolicitacaoUpload:
+      type: object
+      required: [nomeArquivo, tamanhoBytes]
+      properties:
+        nomeArquivo:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: |
+            Nome do arquivo no computador do usuário. Só para exibição e para o e-mail; nunca entra numa chave
+            do S3. A extensão (sem diferenciar maiúsculas) define o `formato`.
+          examples: [aula.mp4]
+        tamanhoBytes:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Tamanho do arquivo em bytes. Acima de 524288000 (500 MB), a resposta é 413
+          examples: [125829120]
+        contentType:
+          type: string
+          maxLength: 100
+          description: |
+            `File.type` do navegador. Informativo: pode vir vazio (o navegador não reconhece mkv em todos os
+            sistemas). O `Content-Type` assinado sai da extensão.
+          examples: [video/mp4]
+    UploadEmitido:
+      type: object
+      required: [videoId, status, upload]
+      properties:
+        videoId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/StatusVideo'
+        upload:
+          $ref: '#/components/schemas/InstrucoesUpload'
+    InstrucoesUpload:
+      type: object
+      description: 'Como o navegador envia o arquivo original ao S3 (QD-05: PUT ou POST, decidido na T3.09)'
+      required: [metodo, url, expiraEm]
+      properties:
+        metodo:
+          type: string
+          enum: [PUT, POST]
+        url:
+          type: string
+          format: uri
+          description: URL pré-assinada (PUT) ou endpoint do bucket (POST)
+        campos:
+          type: object
+          description: Só no POST. Campos do formulário, enviados antes do arquivo
+          additionalProperties:
+            type: string
+        cabecalhos:
+          type: object
+          description: Só no PUT. Cabeçalhos assinados que o navegador deve enviar exatamente assim
+          additionalProperties:
+            type: string
+        expiraEm:
+          type: string
+          format: date-time
+          description: Até quando o envio pode começar (≤ 15 min, RP11)
+    VideoResumo:
+      type: object
+      description: Item do read model "Meus vídeos"
+      required: [id, nomeArquivo, tamanhoBytes, status, tentativa, criadoEm, atualizadoEm]
+      properties:
+        id:
+          type: string
+          format: uuid
+        nomeArquivo:
+          type: string
+          maxLength: 255
+        tamanhoBytes:
+          type: integer
+          format: int64
+        status:
+          $ref: '#/components/schemas/StatusVideo'
+        codigoErro:
+          $ref: '#/components/schemas/CodigoErroProcessamento'
+        tentativa:
+          type: integer
+          minimum: 1
+          description: Ciclo de processamento atual; só aumenta no reprocessamento
+        criadoEm:
+          type: string
+          format: date-time
+        atualizadoEm:
+          type: string
+          format: date-time
+          description: Última mudança de status
+        qtdFrames:
+          type: integer
+          minimum: 1
+          description: Só em `CONCLUIDO`
+        expiraEm:
+          type: string
+          format: date-time
+          description: Só em `CONCLUIDO`. Até quando o pacote de frames pode ser baixado (`concluidoEm` + 7 dias)
+    VideoDetalhe:
+      description: Read model "Detalhe do vídeo"
+      allOf:
+        - $ref: '#/components/schemas/VideoResumo'
+        - type: object
+          required: [formato, reprocessavel, historico]
+          properties:
+            formato:
+              type: string
+              enum: [mp4, mov, avi, mkv, webm]
+            reprocessavel:
+              type: boolean
+              description: |
+                Se `POST /reprocessar` seria aceito agora pelas regras do vídeo (status, código de erro e validade do
+                original). Não considera o limite de 10 em andamento. O frontend usa para mostrar o botão
+            duracaoSegundos:
+              type: number
+              minimum: 0
+              description: Duração medida pelo ffprobe. Só em `CONCLUIDO`
+            tamanhoZipBytes:
+              type: integer
+              format: int64
+              description: Tamanho do pacote de frames. Só em `CONCLUIDO`
+            concluidoEm:
+              type: string
+              format: date-time
+              description: Só em `CONCLUIDO`
+            historico:
+              type: array
+              description: Mudanças de status, da mais antiga para a mais recente
+              items:
+                $ref: '#/components/schemas/MudancaStatus'
+    MudancaStatus:
+      type: object
+      required: [para, motivo, tentativa, ocorridoEm]
+      properties:
+        de:
+          $ref: '#/components/schemas/StatusVideo'
+        para:
+          $ref: '#/components/schemas/StatusVideo'
+        motivo:
+          type: string
+          description: O gatilho da transição (nome do evento na linguagem ubíqua)
+          enum:
+            - UploadSolicitado
+            - UploadConcluido
+            - ProcessamentoIniciado
+            - ProcessamentoConcluido
+            - ProcessamentoFalhou
+            - ProcessamentoExpirado
+            - UploadExpirado
+            - ReprocessamentoSolicitado
+        codigoErro:
+          $ref: '#/components/schemas/CodigoErroProcessamento'
+        tentativa:
+          type: integer
+          minimum: 1
+        ocorridoEm:
+          type: string
+          format: date-time
+    PaginaVideos:
+      type: object
+      required: [itens, pagina, tamanho, total]
+      properties:
+        itens:
+          type: array
+          items:
+            $ref: '#/components/schemas/VideoResumo'
+        pagina:
+          type: integer
+          minimum: 0
+        tamanho:
+          type: integer
+          minimum: 1
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Total de vídeos do usuário
+    Download:
+      type: object
+      required: [url, expiraEm]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: URL pré-assinada GET do pacote de frames
+        expiraEm:
+          type: string
+          format: date-time
+          description: Validade da URL (≤ 15 min)
+    StatusVideo:
+      type: string
+      description: Status do vídeo (máquina de estados, ADR-H-09)
+      enum: [AGUARDANDO_UPLOAD, NA_FILA, PROCESSANDO, CONCLUIDO, FALHOU, EXPIRADO]
+    CodigoErroProcessamento:
+      type: string
+      description: Motivo da falha do vídeo (só em `FALHOU`). O frontend e o e-mail traduzem o código
+      enum: [VIDEO_INVALIDO, FORMATO_NAO_SUPORTADO, DURACAO_EXCEDIDA, SEM_FRAMES, ARQUIVO_EXPIRADO, TEMPO_ESGOTADO, ERRO_INTERNO]
+    Problema:
+      type: object
+      description: RFC 9457 (`ProblemDetail` do Spring 6) com as propriedades `codigo`, `correlationId` e `campos`
+      required: [type, title, status, codigo]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          default: about:blank
+        title:
+          type: string
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        detail:
+          type: string
+          description: Texto para quem depura; o frontend mostra a tradução do `codigo`
+        instance:
+          type: string
+          format: uri-reference
+        codigo:
+          type: string
+          enum:
+            - REQUISICAO_INVALIDA
+            - NAO_AUTENTICADO
+            - FORMATO_NAO_SUPORTADO
+            - TAMANHO_EXCEDIDO
+            - LIMITE_EM_ANDAMENTO
+            - VIDEO_NAO_ENCONTRADO
+            - ESTADO_INVALIDO
+            - REPROCESSAMENTO_NAO_PERMITIDO
+            - ARQUIVO_EXPIRADO
+            - ARQUIVO_NAO_RECEBIDO
+            - ERRO_INESPERADO
+        correlationId:
+          type: string
+        campos:
+          type: array
+          description: Só em `REQUISICAO_INVALIDA`
+          items:
+            type: object
+            required: [campo, mensagem]
+            properties:
+              campo:
+                type: string
+              mensagem:
+                type: string
+    MensagemGateway:
+      type: object
+      description: Corpo das respostas geradas pelo próprio API Gateway (401 e 429)
+      required: [message]
+      properties:
+        message:
+          type: string

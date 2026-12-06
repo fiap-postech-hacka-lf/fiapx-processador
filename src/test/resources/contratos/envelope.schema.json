@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fiap-postech-hacka-lf/fiapx-arquitetura/docs/contratos/envelope.schema.json",
+  "title": "MensagemEnvelope",
+  "description": "Envelope comum das mensagens assíncronas do FIAP X (adaptado da Fase 4: sai sagaId/osId, entram videoId e producer). Congelado na F1: campo novo só como opcional; mudança incompatível cria uma nova versão do tipo (RFC-H-02).",
+  "type": "object",
+  "required": ["messageId", "type", "version", "correlationId", "occurredAt", "producer", "payload"],
+  "additionalProperties": false,
+  "properties": {
+    "messageId": {
+      "description": "Identificador único da mensagem. Chave de idempotência do consumidor (mensagem_processada no Vídeos, fiapx-notificacoes na Notificação).",
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "description": "Tipo da mensagem (ex.: VideoFalhou). O schema da mensagem é <type>.v<version>.schema.json. Também vai no atributo de mensagem SNS 'type', usado no filtro das assinaturas.",
+      "type": "string",
+      "pattern": "^[A-Z][A-Za-z0-9]{0,99}$"
+    },
+    "version": {
+      "description": "Versão do tipo. Também vai no atributo de mensagem SNS 'version'.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "correlationId": {
+      "description": "Id da requisição HTTP que iniciou a tentativa atual do vídeo (POST /api/videos ou POST /reprocessar). Acompanha todas as mensagens derivadas.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "causationId": {
+      "description": "messageId da mensagem que causou esta, quando houver (ex.: o VideoFalhou aponta para o ProcessamentoFalhou).",
+      "type": "string",
+      "format": "uuid"
+    },
+    "occurredAt": {
+      "description": "Quando o fato aconteceu no produtor (UTC).",
+      "type": "string",
+      "format": "date-time"
+    },
+    "producer": {
+      "description": "Serviço que publicou a mensagem.",
+      "type": "string",
+      "pattern": "^fiapx-[a-z]+$"
+    },
+    "videoId": {
+      "description": "Vídeo a que a mensagem se refere. Opcional no envelope genérico; obrigatório em todos os tipos v1 do FIAP X. Repete o payload.videoId para logs e filtros sem desserializar o payload.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "traceparent": {
+      "description": "Contexto W3C do span que publicou a mensagem (propagação do trace pelo SNS/SQS).",
+      "type": "string",
+      "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$"
+    },
+    "payload": {
+      "description": "Corpo da mensagem, definido no schema do tipo.",
+      "type": "object"
+    }
+  }
+}

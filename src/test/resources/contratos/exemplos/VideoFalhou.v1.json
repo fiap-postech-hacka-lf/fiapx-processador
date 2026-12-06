@@ -1,0 +1,20 @@
+{
+  "messageId": "10000000-0000-4000-8000-000000000005",
+  "type": "VideoFalhou",
+  "version": 1,
+  "correlationId": "8a7b6c5d-4e3f-4a2b-9c1d-0e9f8a7b6c5d",
+  "causationId": "10000000-0000-4000-8000-000000000004",
+  "occurredAt": "2026-12-05T11:42:05.900Z",
+  "producer": "fiapx-videos",
+  "videoId": "7b2d4f6a-1c3e-4a5b-8d9f-0e1a2b3c4d5e",
+  "traceparent": "00-0af7651916cd43dd8448eb211c80319c-c3d4e5f607182930-01",
+  "payload": {
+    "videoId": "7b2d4f6a-1c3e-4a5b-8d9f-0e1a2b3c4d5e",
+    "usuarioId": "a4c8e4d8-1071-4f2a-9b1c-2d3e4f5a6b7c",
+    "nomeArquivo": "palestra.mov",
+    "codigoErro": "VIDEO_INVALIDO",
+    "tentativa": 1,
+    "reprocessavel": true,
+    "falhouEm": "2026-12-05T11:42:05.410Z"
+  }
+}

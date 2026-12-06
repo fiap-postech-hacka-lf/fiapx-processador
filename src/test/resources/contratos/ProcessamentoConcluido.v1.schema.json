@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fiap-postech-hacka-lf/fiapx-arquitetura/docs/contratos/ProcessamentoConcluido.v1.schema.json",
+  "title": "ProcessamentoConcluido v1",
+  "description": "Evento Processador -> Vídeos: a tentativa terminou com o pacote de frames no S3 (enviado e conferido antes da publicação). Tópico SNS fiapx-processamento-eventos -> fila fiapx-videos-resultados.",
+  "allOf": [{ "$ref": "envelope.schema.json" }],
+  "required": ["videoId"],
+  "properties": {
+    "type": { "const": "ProcessamentoConcluido" },
+    "version": { "const": 1 },
+    "producer": { "const": "fiapx-processador" },
+    "payload": { "$ref": "#/$defs/payload" }
+  },
+  "$defs": {
+    "payload": {
+      "type": "object",
+      "required": ["videoId", "tentativa", "chaveZip", "qtdFrames", "duracaoSegundos", "tamanhoZipBytes", "concluidoEm"],
+      "additionalProperties": true,
+      "properties": {
+        "videoId": { "type": "string", "format": "uuid" },
+        "tentativa": { "type": "integer", "minimum": 1 },
+        "chaveZip": {
+          "description": "Chave do pacote de frames. Determinística: a mesma em todas as entregas e tentativas do vídeo.",
+          "type": "string",
+          "pattern": "^zips/[A-Za-z0-9-]{1,64}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/frames\\.zip$"
+        },
+        "qtdFrames": {
+          "description": "Quantidade de PNGs no pacote (frame_0001.png em diante).",
+          "type": "integer",
+          "minimum": 1
+        },
+        "duracaoSegundos": {
+          "description": "Duração do vídeo medida pelo ffprobe.",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "tamanhoZipBytes": { "type": "integer", "minimum": 1 },
+        "concluidoEm": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

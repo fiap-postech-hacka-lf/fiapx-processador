@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fiap-postech-hacka-lf/fiapx-arquitetura/docs/contratos/ProcessamentoIniciado.v1.schema.json",
+  "title": "ProcessamentoIniciado v1",
+  "description": "Evento Processador -> Vídeos: um job começou a tentativa. Informativo: se a publicação falhar, o job continua (o Concluido leva de NA_FILA direto a CONCLUIDO). Publicado a cada recebimento da mensagem; o Vídeos ignora a repetição. Tópico SNS fiapx-processamento-eventos -> fila fiapx-videos-resultados.",
+  "allOf": [{ "$ref": "envelope.schema.json" }],
+  "required": ["videoId"],
+  "properties": {
+    "type": { "const": "ProcessamentoIniciado" },
+    "version": { "const": 1 },
+    "producer": { "const": "fiapx-processador" },
+    "payload": { "$ref": "#/$defs/payload" }
+  },
+  "$defs": {
+    "payload": {
+      "type": "object",
+      "required": ["videoId", "tentativa", "iniciadoEm"],
+      "additionalProperties": true,
+      "properties": {
+        "videoId": { "type": "string", "format": "uuid" },
+        "tentativa": { "type": "integer", "minimum": 1 },
+        "iniciadoEm": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

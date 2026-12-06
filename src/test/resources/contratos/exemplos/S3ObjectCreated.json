@@ -1,0 +1,29 @@
+{
+  "Records": [
+    {
+      "eventVersion": "2.1",
+      "eventSource": "aws:s3",
+      "awsRegion": "us-east-1",
+      "eventTime": "2026-12-05T12:00:39.870Z",
+      "eventName": "ObjectCreated:Put",
+      "userIdentity": { "principalId": "AWS:AROAEXEMPLO:fiapx-videos" },
+      "requestParameters": { "sourceIPAddress": "203.0.113.10" },
+      "responseElements": { "x-amz-request-id": "C3D13FE58DE4C810", "x-amz-id-2": "EXEMPLO" },
+      "s3": {
+        "s3SchemaVersion": "1.0",
+        "configurationId": "fiapx-videos-uploads",
+        "bucket": {
+          "name": "fiapx-videos-123456789012",
+          "ownerIdentity": { "principalId": "A3NL1KOZZKExample" },
+          "arn": "arn:aws:s3:::fiapx-videos-123456789012"
+        },
+        "object": {
+          "key": "videos/a4c8e4d8-1071-4f2a-9b1c-2d3e4f5a6b7c/3f1c9a2e-8b7d-4c6e-9f10-2a3b4c5d6e7f/original.mp4",
+          "size": 125829120,
+          "eTag": "d41d8cd98f00b204e9800998ecf8427e",
+          "sequencer": "0067517A8F3B2C1D00"
+        }
+      }
+    }
+  ]
+}

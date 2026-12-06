@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fiap-postech-hacka-lf/fiapx-arquitetura/docs/contratos/VideoProntoParaProcessar.v1.schema.json",
+  "title": "VideoProntoParaProcessar v1",
+  "description": "Evento Vídeos -> Processador: o vídeo entrou em NA_FILA para uma tentativa (upload concluído ou reprocessamento). Tópico SNS fiapx-video-eventos -> fila fiapx-processamento (filtro type). Publicado pelo outbox do Vídeos.",
+  "allOf": [{ "$ref": "envelope.schema.json" }],
+  "required": ["videoId"],
+  "properties": {
+    "type": { "const": "VideoProntoParaProcessar" },
+    "version": { "const": 1 },
+    "producer": { "const": "fiapx-videos" },
+    "payload": { "$ref": "#/$defs/payload" }
+  },
+  "$defs": {
+    "payload": {
+      "type": "object",
+      "required": ["videoId", "usuarioId", "tentativa", "chaveVideo", "formato", "tamanhoBytes", "fps"],
+      "additionalProperties": true,
+      "properties": {
+        "videoId": { "type": "string", "format": "uuid" },
+        "usuarioId": {
+          "description": "sub do Cognito. Valor opaco para o Processador: só monta a chave do pacote de frames. O padrão impede caracteres de caminho.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]{1,64}$"
+        },
+        "tentativa": {
+          "description": "Ciclo de processamento. O Processador devolve o mesmo valor em todos os eventos de resultado.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "chaveVideo": {
+          "description": "Chave do arquivo original no bucket.",
+          "type": "string",
+          "pattern": "^videos/[A-Za-z0-9-]{1,64}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/original\\.(mp4|mov|avi|mkv|webm)$"
+        },
+        "formato": {
+          "description": "Formato declarado (extensão). O ffprobe confere o contêiner real.",
+          "type": "string",
+          "enum": ["mp4", "mov", "avi", "mkv", "webm"]
+        },
+        "tamanhoBytes": {
+          "description": "Tamanho real do objeto, informado pelo ObjectCreated. Ajuda o worker a conferir o disco antes de baixar.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 524288000
+        },
+        "fps": {
+          "description": "Taxa de extração. Fixa em 1 (RP04); o campo existe para a evolução do core sem v2.",
+          "const": 1
+        }
+      }
+    }
+  }
+}

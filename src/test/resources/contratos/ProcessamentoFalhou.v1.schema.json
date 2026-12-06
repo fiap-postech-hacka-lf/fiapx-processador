@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fiap-postech-hacka-lf/fiapx-arquitetura/docs/contratos/ProcessamentoFalhou.v1.schema.json",
+  "title": "ProcessamentoFalhou v1",
+  "description": "Evento Processador -> Vídeos: a tentativa terminou com erro. Publicado em erro permanente (a mensagem é apagada) ou em erro transitório no último recebimento (ERRO_INTERNO; a mensagem segue para a DLQ). Sem detalhe técnico: o stderr do ffmpeg fica só no log. Tópico SNS fiapx-processamento-eventos -> fila fiapx-videos-resultados.",
+  "allOf": [{ "$ref": "envelope.schema.json" }],
+  "required": ["videoId"],
+  "properties": {
+    "type": { "const": "ProcessamentoFalhou" },
+    "version": { "const": 1 },
+    "producer": { "const": "fiapx-processador" },
+    "payload": { "$ref": "#/$defs/payload" }
+  },
+  "$defs": {
+    "payload": {
+      "type": "object",
+      "required": ["videoId", "tentativa", "codigoErro", "permanente", "falhouEm"],
+      "additionalProperties": true,
+      "properties": {
+        "videoId": { "type": "string", "format": "uuid" },
+        "tentativa": { "type": "integer", "minimum": 1 },
+        "codigoErro": {
+          "description": "Códigos detectados pelo Processador (estados-do-video.md, seção 5.1). TEMPO_ESGOTADO não aparece aqui: é da reconciliação do Vídeos.",
+          "type": "string",
+          "enum": ["VIDEO_INVALIDO", "FORMATO_NAO_SUPORTADO", "DURACAO_EXCEDIDA", "SEM_FRAMES", "ARQUIVO_EXPIRADO", "ERRO_INTERNO"]
+        },
+        "permanente": {
+          "description": "true: repetir com o mesmo arquivo não adianta. false: só com ERRO_INTERNO.",
+          "type": "boolean"
+        },
+        "falhouEm": { "type": "string", "format": "date-time" }
+      },
+      "if": {
+        "properties": { "codigoErro": { "const": "ERRO_INTERNO" } },
+        "required": ["codigoErro"]
+      },
+      "then": { "properties": { "permanente": { "const": false } } },
+      "else": { "properties": { "permanente": { "const": true } } }
+    }
+  }
+}

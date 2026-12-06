@@ -1,0 +1,25 @@
+name: CD
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cd:
+    # So o CI de push neste repositorio (merge na main): o filtro "branches: [main]" olha so o
+    # nome da branch, e um PR de fork com uma branch "main" tambem dispararia o CD.
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' ||
+          (github.event.workflow_run.conclusion == 'success' &&
+           github.event.workflow_run.event == 'push' &&
+           github.event.workflow_run.head_repository.full_name == github.repository) }}
+    uses: fiap-postech-hacka-lf/fiapx-infra/.github/workflows/servico-cd.yml@v1
+    with:
+      servico: processador
+    secrets: inherit

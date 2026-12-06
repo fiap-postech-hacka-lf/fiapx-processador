@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fiap-postech-hacka-lf/fiapx-arquitetura/docs/contratos/VideoFalhou.v1.schema.json",
+  "title": "VideoFalhou v1",
+  "description": "Evento Vídeos -> Notificação: o vídeo foi para FALHOU (ProcessamentoFalhou ou TEMPO_ESGOTADO da reconciliação). Não leva o e-mail (QD-03): a Notificação busca o e-mail no Cognito pelo usuarioId (AdminGetUser). Tópico SNS fiapx-video-eventos -> fila fiapx-notificacao (filtro type). Publicado pelo outbox do Vídeos.",
+  "allOf": [{ "$ref": "envelope.schema.json" }],
+  "required": ["videoId"],
+  "properties": {
+    "type": { "const": "VideoFalhou" },
+    "version": { "const": 1 },
+    "producer": { "const": "fiapx-videos" },
+    "payload": { "$ref": "#/$defs/payload" }
+  },
+  "$defs": {
+    "payload": {
+      "type": "object",
+      "required": ["videoId", "usuarioId", "nomeArquivo", "codigoErro", "tentativa", "reprocessavel", "falhouEm"],
+      "additionalProperties": true,
+      "not": { "anyOf": [{ "required": ["email"] }, { "required": ["emailDestinatario"] }] },
+      "properties": {
+        "videoId": { "type": "string", "format": "uuid" },
+        "usuarioId": {
+          "description": "sub do Cognito do dono. A Notificação o usa no AdminGetUser.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]{1,64}$"
+        },
+        "nomeArquivo": {
+          "description": "Nome dado pelo usuário. Entra no e-mail sempre escapado (CA06.3).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "codigoErro": {
+          "description": "Motivo da falha. A Notificação traduz o código no texto do e-mail.",
+          "type": "string",
+          "enum": ["VIDEO_INVALIDO", "FORMATO_NAO_SUPORTADO", "DURACAO_EXCEDIDA", "SEM_FRAMES", "ARQUIVO_EXPIRADO", "TEMPO_ESGOTADO", "ERRO_INTERNO"]
+        },
+        "tentativa": { "type": "integer", "minimum": 1 },
+        "reprocessavel": {
+          "description": "Se as regras do vídeo permitem reprocessar (HS-10, validade do original). Calculado pelo Vídeos para o e-mail não repetir a regra.",
+          "type": "boolean"
+        },
+        "falhouEm": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}
