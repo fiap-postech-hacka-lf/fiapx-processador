@@ -46,6 +46,14 @@ class HttpRequestLoggingFilterTest {
     }
 
     @Test
+    void mantemRequestIdDoApiGatewayComSinalDeIgual() {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/x");
+        request.addHeader(CORRELATION_ID_HEADER, "JKJaXmPLvHcESHA=");
+
+        assertThat(filter.resolverCorrelationId(request)).isEqualTo("JKJaXmPLvHcESHA=");
+    }
+
+    @Test
     void formatoInvalidoEhDescartadoEGeraUuid() {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/x");
         request.addHeader(CORRELATION_ID_HEADER, "valor com espacos\nindevido");

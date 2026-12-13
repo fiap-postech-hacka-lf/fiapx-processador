@@ -23,7 +23,8 @@ public class HttpRequestLoggingFilter extends OncePerRequestFilter {
 
     public static final String CORRELATION_ID_HEADER = "X-Correlation-Id";
     public static final String REQUEST_ID_HEADER = "X-Request-Id";
-    private static final String FORMATO_VALIDO = "[A-Za-z0-9._-]{1,100}";
+    // O "=" vem do requestId do API Gateway, que a borda injeta como X-Correlation-Id.
+    private static final String FORMATO_VALIDO = "[A-Za-z0-9._=-]{1,100}";
     private static final String UUID_PATH_SEGMENT =
             "(?i)(?<=/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?=/|$)";
     private static final String NUMERIC_PATH_SEGMENT = "(?<=/)\\d+(?=/|$)";
