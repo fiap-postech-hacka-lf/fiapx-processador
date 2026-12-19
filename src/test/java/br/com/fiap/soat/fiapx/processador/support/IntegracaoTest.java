@@ -62,6 +62,7 @@ public abstract class IntegracaoTest {
         registry.add("app.aws.secret-access-key", LOCALSTACK::getSecretKey);
         registry.add("app.messaging.dlqs", MENSAGERIA::dlq);
         registry.add("app.messaging.destinos.teste-eventos", MENSAGERIA::topicoEventos);
+        registry.add("app.messaging.destinos.processamento-eventos", MENSAGERIA::topicoEventos);
         registry.add("app.messaging.destinos.teste-fila", MENSAGERIA::filaDireta);
         registry.add("app.messaging.destinos.teste-quebrado", MENSAGERIA::topicoInexistente);
     }
