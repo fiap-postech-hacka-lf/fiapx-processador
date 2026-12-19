@@ -13,4 +13,6 @@ permissions:
 jobs:
   ci:
     uses: fiap-postech-hacka-lf/fiapx-infra/.github/workflows/servico-ci.yml@v1
+    with:
+      pacotes-apt: ffmpeg
     secrets: inherit
