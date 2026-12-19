@@ -13,6 +13,11 @@ public record ResultadoExtracao(int qtdFrames, Path diretorio, Duration duracao)
         }
     }
 
+    /** O adapter do ffmpeg não conhece a duração; quem chama acrescenta a do ffprobe. */
+    public ResultadoExtracao comDuracao(Duration duracaoFfprobe) {
+        return new ResultadoExtracao(qtdFrames, diretorio, duracaoFfprobe);
+    }
+
     /** Valor do {@code duracaoSegundos} do evento: sem duração, a quantidade de frames (1 fps). */
     public double duracaoSegundos() {
         return Optional.ofNullable(duracao).map(d -> d.toMillis() / 1000.0).filter(s -> s > 0).orElse((double) qtdFrames);
