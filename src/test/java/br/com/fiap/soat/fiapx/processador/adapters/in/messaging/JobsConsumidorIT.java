@@ -299,6 +299,21 @@ class JobsConsumidorIT extends IntegracaoTest {
     }
 
     @Test
+    void aceitaOMaxReceiveCountComoTextoComoNoLocalStack() {
+        String arnDlq = SQS.getQueueAttributes(r -> r.queueUrl(dlq).attributeNames(QueueAttributeName.QUEUE_ARN))
+                .attributes().get(QueueAttributeName.QUEUE_ARN);
+        String comTexto = SQS.createQueue(r -> r.queueName("processador-teste-texto-" + UUID.randomUUID())
+                .attributes(Map.of(QueueAttributeName.REDRIVE_POLICY,
+                        "{\"deadLetterTargetArn\":\"" + arnDlq + "\",\"maxReceiveCount\":\"3\"}"))).queueUrl();
+        consumidor = new JobsConsumidor(SQS, mapper, useCase(s3Adapter, ffmpeg), area, metricas, registry, clock,
+                new Ajustes(comTexto, 1, Duration.ofSeconds(5), Duration.ofSeconds(2), Duration.ofSeconds(5)));
+
+        consumidor.start();
+
+        assertThat(consumidor.isRunning()).isTrue();
+    }
+
+    @Test
     void filaEmBrancoNaoCriaOConsumidor() {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> new Ajustes(" ", 1, Duration.ofSeconds(5),
                         Duration.ofSeconds(2), Duration.ofSeconds(5)))

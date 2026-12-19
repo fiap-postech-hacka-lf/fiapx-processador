@@ -156,11 +156,13 @@ public class JobsConsumidor implements SmartLifecycle {
             throw new IllegalStateException("A fila " + ajustes.fila() + " não tem RedrivePolicy (maxReceiveCount)");
         }
         try {
+            // A AWS aceita o número como inteiro ou como texto ("3", como no LocalStack local)
             JsonNode max = new ObjectMapper().readTree(politica).get("maxReceiveCount");
-            if (max == null || !max.canConvertToInt() || max.asInt() < 1) {
+            int valor = max == null ? 0 : max.asInt(0);
+            if (valor < 1) {
                 throw new IllegalStateException("RedrivePolicy sem maxReceiveCount válido");
             }
-            return max.asInt();
+            return valor;
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             throw new IllegalStateException("RedrivePolicy ilegível", e);
         }
