@@ -398,7 +398,7 @@ paths:
       summary: URL de download do pacote de frames
       description: |
         Devolve uma URL pré-assinada **GET** do pacote de frames, válida por no máximo 15 min (RP11). A URL força o
-        download com o nome `<nome do arquivo sem extensão>-frames.zip` (`response-content-disposition`).
+        download com o nome `frames-<videoId>.zip` (`response-content-disposition`). O nome do arquivo do usuário não entra no cabeçalho (TM-04).
         O navegador baixa direto do S3 (ADR-H-03).
 
         - 409 `ESTADO_INVALIDO`: o vídeo não está `CONCLUIDO` (CA05.2).
@@ -574,9 +574,9 @@ paths:
       operationId: confirmarUpload
       summary: Confirmar o upload (plano B)
       description: |
-        **Plano B da QD-04.** Só é implementado se a notificação `ObjectCreated` do S3 → SQS não funcionar no
-        Academy (PoC T3.09). Enquanto o caminho principal funcionar, a rota **não existe** no serviço nem no
-        API Gateway.
+        **Plano B da QD-04. Não implementado:** a PoC T3.09 provou o `ObjectCreated` do S3 → SQS, e a janela da
+        F4 confirmou o fluxo com o serviço real. A rota **não existe** no serviço nem no API Gateway; fica no
+        contrato só como registro da alternativa descartada.
 
         O frontend chama a rota depois que o S3 responde ao envio. O serviço confere o objeto com `HeadObject`
         (a chave é montada pelo serviço, nunca recebida) e aplica a mesma transição T2 do `ObjectCreated`:

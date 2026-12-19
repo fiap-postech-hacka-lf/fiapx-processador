@@ -129,7 +129,7 @@ class ContratoSchemaTest {
         return partes[1].matches("v\\d+") ? partes[0] + "." + partes[1] : partes[0];
     }
 
-    private static List<Error> validar(String schema, String json) {
+    static List<Error> validar(String schema, String json) {
         String conteudo = ler(RESOLVER.getResource("classpath:contratos/" + schema + ".schema.json"));
         return REGISTRY.getSchema(SchemaLocation.of(id(conteudo))).validate(json, InputFormat.JSON);
     }
