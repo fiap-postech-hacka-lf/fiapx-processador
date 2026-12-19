@@ -11,6 +11,7 @@ import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.awscore.client.builder.AwsClientBuilder;
 import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.sns.SnsClient;
 import software.amazon.awssdk.services.sqs.SqsClient;
 import software.amazon.awssdk.services.sqs.model.Message;
@@ -35,16 +36,20 @@ public abstract class IntegracaoTest {
     /** Ultima tag 4.x (edicao community, sem LOCALSTACK_AUTH_TOKEN). */
     static final LocalStackContainer LOCALSTACK =
             new LocalStackContainer(DockerImageName.parse("localstack/localstack:4.14.0"))
-                    .withServices(Service.SNS, Service.SQS);
+                    .withServices(Service.SNS, Service.SQS, Service.S3);
 
     protected static final SqsClient SQS;
     protected static final SnsClient SNS;
+    protected static final S3Client S3;
+    protected static final String BUCKET = "fiapx-processador-teste";
     protected static final Mensageria MENSAGERIA;
 
     static {
         LOCALSTACK.start();
         SQS = configurar(SqsClient.builder()).build();
         SNS = configurar(SnsClient.builder()).build();
+        S3 = configurar(S3Client.builder()).forcePathStyle(true).build();
+        S3.createBucket(r -> r.bucket(BUCKET));
         MENSAGERIA = Mensageria.criar();
     }
 
@@ -52,6 +57,7 @@ public abstract class IntegracaoTest {
     static void registrarPropriedades(DynamicPropertyRegistry registry) {
         registry.add("app.aws.endpoint", () -> LOCALSTACK.getEndpoint().toString());
         registry.add("app.aws.region", LOCALSTACK::getRegion);
+        registry.add("fiapx.processador.bucket", () -> BUCKET);
         registry.add("app.aws.access-key-id", LOCALSTACK::getAccessKey);
         registry.add("app.aws.secret-access-key", LOCALSTACK::getSecretKey);
         registry.add("app.messaging.dlqs", MENSAGERIA::dlq);
