@@ -16,6 +16,8 @@ public final class Mdc {
     public static final String CORRELATION_ID = "correlationId";
     public static final String MESSAGE_ID = "messageId";
     public static final String VIDEO_ID = "videoId";
+    public static final String TENTATIVA = "tentativa";
+    public static final String RECEBIMENTO = "recebimento";
 
     private Mdc() {
     }
