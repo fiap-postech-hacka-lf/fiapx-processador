@@ -9,6 +9,9 @@ import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.awscore.client.builder.AwsClientBuilder;
 import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3ClientBuilder;
+import software.amazon.awssdk.services.s3.S3Configuration;
 import software.amazon.awssdk.services.sns.SnsClient;
 import software.amazon.awssdk.services.sqs.SqsClient;
 
@@ -47,6 +50,15 @@ public class AwsConfig {
         return configurar(SqsClient.builder()).build();
     }
 
+    /** Path-style quando ha endpoint (LocalStack), como no Vídeos. */
+    @Bean(destroyMethod = "close")
+    public S3Client s3Client() {
+        S3ClientBuilder builder = configurar(S3Client.builder());
+        if (!endpoint.isBlank()) {
+            builder.serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(true).build());
+        }
+        return builder.build();
+    }
 
     <B extends AwsClientBuilder<B, ?>> B configurar(B builder) {
         builder.region(region).credentialsProvider(credenciais());

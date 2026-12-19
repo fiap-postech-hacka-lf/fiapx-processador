@@ -1,8 +1,6 @@
 package br.com.fiap.soat.fiapx.processador.support;
 
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -27,14 +25,10 @@ import java.util.UUID;
  * (reaproveitados por todas as classes de teste), para o build ficar abaixo de ~3 min.
  * <p>
  * Todas as subclasses compartilham <b>um</b> contexto Spring: nao declare {@code @SpringBootTest},
- * {@code @Import}, {@code @TestPropertySource} ou {@code @MockitoBean} nelas. Com dois contextos em cache,
- * o consumidor e o OutboxPublisher de um roubariam mensagens e linhas da outbox do outro.
- * Componentes de teste vao em {@link ComponentesDeTeste}.
+ * {@code @Import}, {@code @TestPropertySource} ou {@code @MockitoBean} nelas.
  */
 @SpringBootTest
-@AutoConfigureMockMvc
 @ActiveProfiles("test")
-@Import(ComponentesDeTeste.class)
 public abstract class IntegracaoTest {
 
 
@@ -56,19 +50,10 @@ public abstract class IntegracaoTest {
 
     @DynamicPropertySource
     static void registrarPropriedades(DynamicPropertyRegistry registry) {
-        String chavePublica = JwtTestTokens.arquivoDaChavePublica().toUri().toString();
-        registry.add("app.seguranca.issuer", () -> JwtTestTokens.ISSUER);
-        registry.add("app.seguranca.client-ids", () -> JwtTestTokens.CLIENT_ID);
-        registry.add("app.seguranca.public-key-location", () -> chavePublica);
         registry.add("app.aws.endpoint", () -> LOCALSTACK.getEndpoint().toString());
         registry.add("app.aws.region", LOCALSTACK::getRegion);
         registry.add("app.aws.access-key-id", LOCALSTACK::getAccessKey);
         registry.add("app.aws.secret-access-key", LOCALSTACK::getSecretKey);
-        registry.add("app.messaging.consumidor.enabled", () -> "true");
-        registry.add("app.messaging.consumidor.filas", MENSAGERIA::filaEntrada);
-        registry.add("app.messaging.consumidor.espera-segundos", () -> "1");
-        // Mensagem que falhou volta em 2 s (e nao em 30 s), para nao segurar a fila entre um teste e outro
-        registry.add("app.messaging.consumidor.visibilidade-segundos", () -> "2");
         registry.add("app.messaging.dlqs", MENSAGERIA::dlq);
         registry.add("app.messaging.destinos.teste-eventos", MENSAGERIA::topicoEventos);
         registry.add("app.messaging.destinos.teste-fila", MENSAGERIA::filaDireta);
@@ -113,14 +98,12 @@ public abstract class IntegracaoTest {
     }
 
     /**
-     * Recursos de mensageria do contexto compartilhado. {@code filaEntrada} e consumida pelo SqsConsumidor
-     * da aplicacao; {@code filaAssinante} recebe (raw) o que e publicado em {@code topicoEventos}.
+     * Recursos de mensageria do contexto compartilhado. {@code filaAssinante} recebe (raw) o que e publicado em {@code topicoEventos}.
      */
-    public record Mensageria(String filaEntrada, String topicoEventos, String filaAssinante,
+    public record Mensageria(String topicoEventos, String filaAssinante,
                              String filaDireta, String dlq, String topicoInexistente) {
 
         static Mensageria criar() {
-            String filaEntrada = SQS.createQueue(r -> r.queueName("processador-teste-entrada")).queueUrl();
             String filaAssinante = SQS.createQueue(r -> r.queueName("processador-teste-assinante")).queueUrl();
             String filaDireta = SQS.createQueue(r -> r.queueName("processador-teste-fila")).queueUrl();
             String dlq = SQS.createQueue(r -> r.queueName("processador-teste-dlq")).queueUrl();
@@ -130,7 +113,7 @@ public abstract class IntegracaoTest {
             SNS.subscribe(r -> r.topicArn(topico).protocol("sqs").endpoint(arnAssinante)
                     .attributes(Map.of("RawMessageDelivery", "true")));
             String inexistente = topico.substring(0, topico.lastIndexOf(':') + 1) + "processador-teste-inexistente";
-            return new Mensageria(filaEntrada, topico, filaAssinante, filaDireta, dlq, inexistente);
+            return new Mensageria(topico, filaAssinante, filaDireta, dlq, inexistente);
         }
     }
 }
