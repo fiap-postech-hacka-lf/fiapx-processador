@@ -1,0 +1,39 @@
+# Escala do worker pela fila (F5-n, ADR-H-05). O KEDA cria o HPA: não há hpa.yaml.
+# A credencial vem do nó (podIdentity aws, sem roleArn: plano A da PoC T3.02).
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: fiapx-${SERVICO}-aws
+  namespace: ${NAMESPACE}
+spec:
+  podIdentity:
+    provider: aws
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: fiapx-${SERVICO}
+  namespace: ${NAMESPACE}
+spec:
+  scaleTargetRef:
+    name: fiapx-${SERVICO}
+    envSourceContainerName: fiapx-${SERVICO}
+  minReplicaCount: 1
+  maxReplicaCount: 4
+  pollingInterval: 10
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 120
+  triggers:
+    - type: aws-sqs-queue
+      authenticationRef:
+        name: fiapx-${SERVICO}-aws
+      metadata:
+        # A URL vem da variável do ConfigMap do pod (o CD só substitui NAMESPACE, SERVICO, IMAGE
+        # e VERSION). Mesma chave que o app lê: FIAPX_PROCESSADOR_FILA.
+        queueURLFromEnv: FIAPX_PROCESSADOR_FILA
+        queueLength: "1"
+        scaleOnInFlight: "true" # os jobs em andamento contam: 1 pod por vídeo
+        awsRegion: us-east-1

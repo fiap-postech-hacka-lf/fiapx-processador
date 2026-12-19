@@ -34,3 +34,6 @@ backend.hcl
 .DS_Store
 *.log
 HELP.md
+
+# Vídeos da janela da F5 (scripts/gerar-videos-janela.sh): centenas de MB, nunca no git
+videos-janela/

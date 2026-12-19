@@ -9,7 +9,13 @@ metadata:
     tags.datadoghq.com/service: "fiapx-${SERVICO}"
     tags.datadoghq.com/version: "${VERSION}"
 spec:
-  replicas: 1 # o HPA assume a partir daqui
+  # Sem spec.replicas (F5-o): quem manda na escala é o KEDA (via HPA). Com o campo, todo CD voltaria o
+  # deployment a 1 réplica e brigaria com ele.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
   selector:
     matchLabels:
       app: fiapx-${SERVICO}
@@ -24,8 +30,14 @@ spec:
         # Instrucao para o Operator injetar o agente Java automaticamente
         instrumentation.opentelemetry.io/inject-java: "java-instrumentation"
     spec:
+      # Espera o job em andamento (até 9 min, F5-f) antes do SIGKILL.
+      terminationGracePeriodSeconds: 600
+      # O Processador não fala com a API do Kubernetes: sem token de ServiceAccount no pod.
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
         fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
@@ -44,7 +56,7 @@ spec:
                 name: fiapx-${SERVICO}-config
           env:
             - name: JAVA_TOOL_OPTIONS
-              value: "-XX:MaxRAMPercentage=75"
+              value: "-XX:MaxRAMPercentage=40" # ~614 MiB de heap; o resto é do ffmpeg e do cache (F5-l)
             - name: DD_ENV
               valueFrom:
                 fieldRef:
@@ -80,20 +92,30 @@ spec:
             timeoutSeconds: 3
           resources:
             requests:
-              cpu: "250m"
-              memory: "384Mi"
-            limits:
               cpu: "500m"
               memory: "768Mi"
+              ephemeral-storage: "2Gi"
+            limits:
+              cpu: "2"
+              memory: "1536Mi"
+              ephemeral-storage: "4Gi"
           securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
             allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true # Bloqueia o disco contra gravacoes indevidas
+            readOnlyRootFilesystem: true # TM-07: o ffmpeg só escreve em /trabalho e /tmp
             capabilities:
               drop:
                 - ALL
           volumeMounts:
             - name: tmp-volume
               mountPath: /tmp # Necessario para o Spring Boot rodar com readOnlyRootFilesystem
+            - name: trabalho-volume
+              mountPath: /trabalho # Um diretório por job (F5-k); esvaziado na partida
       volumes:
         - name: tmp-volume
-          emptyDir: {}
+          emptyDir:
+            sizeLimit: 128Mi
+        - name: trabalho-volume
+          emptyDir:
+            sizeLimit: 3584Mi
