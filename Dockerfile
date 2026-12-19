@@ -12,8 +12,12 @@ RUN mvn -B clean package -DskipTests
 
 FROM eclipse-temurin:21-jre-alpine AS runtime
 
-RUN addgroup -S -g 10001 fiapx \
-    && adduser -S -D -H -u 10001 -G fiapx fiapx
+# ffmpeg da Alpine (F5-a); /trabalho e a area de trabalho dos jobs (emptyDir no EKS)
+RUN apk add --no-cache ffmpeg \
+    && addgroup -S -g 10001 fiapx \
+    && adduser -S -D -H -u 10001 -G fiapx fiapx \
+    && mkdir /trabalho \
+    && chown 10001:10001 /trabalho
 
 WORKDIR /app
 
